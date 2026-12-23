@@ -1,0 +1,74 @@
+name: Generate Kokoro WAV
+on:
+  workflow_dispatch:
+    inputs:
+      script:
+        description: Public narration text only (1 to 2000 characters)
+        required: true
+        type: string
+      voice:
+        description: English voice
+        type: choice
+        options: [am_michael, am_fenrir, am_adam, af_heart, af_bella, bf_emma, bm_george]
+        default: am_michael
+      speed:
+        description: Speed from 0.7 to 1.5
+        type: string
+        default: '1.05'
+  push:
+    branches: [main]
+    paths: [.github/workflows/narrate.yml]
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng libsndfile1
+          python -m pip install -r requirements.txt
+      - name: Render and check narration
+        env:
+          SCRIPT: ${{ inputs.script }}
+          VOICE: ${{ inputs.voice }}
+          SPEED: ${{ inputs.speed }}
+        run: |
+          python - <<'PY'
+          import os
+          import soundfile as sf
+          import numpy as np
+          from app import generate_voice
+
+          demo = """Dev built a love bot to send Mia one heart. Her phone started vibrating like a washing machine.
+          Glitch brings a fire extinguisher. K X brings a debugger.
+          Here's the problem. A Python while loop checks its condition before every round.
+          Dev starts his counter at zero. While the counter is less than three, print a heart.
+          But who changes the counter? Nobody. Zero stays zero.
+          Mia stops the bot. This time, they test it in the console.
+          After each print, add one to the counter, inside the loop.
+          Quick quiz. Does it print at three?
+          Nope! It prints at zero, one, and two. Three fails the test.
+          Congratulations, you just learned Python while loops.
+          Follow Kinetix for more coding challenges."""
+          script = demo if os.environ["GITHUB_EVENT_NAME"] == "push" else os.environ["SCRIPT"]
+          rate, samples = generate_voice(script, os.getenv("VOICE") or "am_michael", float(os.getenv("SPEED") or "1.05"))
+          if rate != 24000 or not samples.size or not np.isfinite(samples).all() or np.max(np.abs(samples)) < 0.001:
+              raise ValueError("Invalid or silent output")
+          sf.write("Kinetix.wav", samples * (0.92 / np.max(np.abs(samples))), rate, subtype="PCM_16")
+          print(sf.info("Kinetix.wav"))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kokoro-WAV
+          path: Kinetix.wav
+          retention-days: 1
+          if-no-files-found: error
