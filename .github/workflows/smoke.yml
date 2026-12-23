@@ -1,0 +1,52 @@
+name: Kokoro CPU smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [app.py, requirements.txt, packages.txt, .github/workflows/smoke.yml]
+permissions:
+  contents: read
+jobs:
+  speak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng libsndfile1
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements.txt
+      - name: Validate real audio and discover the local MCP tool
+        run: |
+          python - <<'PY'
+          import asyncio, numpy as np, soundfile as sf
+          from app import generate_voice, demo
+          from mcp import ClientSession
+          from mcp.client.sse import sse_client
+          rate, data = generate_voice("Dev built a love bot to send Mia one heart. Her phone started vibrating like a washing machine.", "am_michael", 1.15)
+          assert rate == 24000 and len(data)>rate and np.isfinite(data).all() and np.max(abs(data)) > .01
+          sf.write("Kinetix-001-preview.wav",data,rate,subtype="PCM_16")
+          print(sf.info("Kinetix-001-preview.wav"))
+          async def check():
+              async with sse_client("http://127.0.0.1:7860/gradio_api/mcp/sse", timeout=30) as streams:
+                  async with ClientSession(*streams) as session:
+                      await session.initialize()
+                      tools = (await session.list_tools()).tools
+                      print([x.name for x in tools])
+                      assert any(x.name.endswith("generate_voice") for x in tools)
+          demo.queue().launch(server_name="127.0.0.1",server_port=7860,mcp_server=True,prevent_thread_lock=True)
+          asyncio.run(check())
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Kinetix-001-preview
+          path: Kinetix-001-preview.wav
+          retention-days: 7
+          if-no-files-found: error
