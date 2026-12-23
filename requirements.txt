@@ -1,4 +1,6 @@
-gradio[mcp]>=5.38,<6
+gradio[mcp]==6.34.0
 kokoro==0.9.4
 soundfile
-numpy
+numpy<2.3
+transformers>=4.57,<5
+https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
