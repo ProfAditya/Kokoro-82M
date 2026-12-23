@@ -1,7 +1,6 @@
 import gradio as gr
 import numpy as np
 import soundfile as sf
-import tempfile
 import threading
 from kokoro import KPipeline
 
@@ -9,7 +8,7 @@ VOICES = ["af_heart", "af_bella", "am_adam", "am_michael", "am_fenrir", "bf_emma
 lock = threading.Lock()
 pipelines = {}
 
-def generate_voice(text: str, voice: str = "am_michael", speed: float = 1.15) -> str:
+def generate_voice(text: str, voice: str = "am_michael", speed: float = 1.15) -> tuple:
     """Generate a temporary 24 kHz WAV from up to 2000 characters."""
     if not text.strip() or len(text) > 2000:
         raise gr.Error("Text must contain 1–2000 characters.")
@@ -22,16 +21,14 @@ def generate_voice(text: str, voice: str = "am_michael", speed: float = 1.15) ->
         chunks = [np.asarray(audio, dtype=np.float32) for _, _, audio in pipelines[lang](text, voice=voice, speed=speed)]
     if not chunks:
         raise gr.Error("No audio generated.")
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-        path = f.name
-    sf.write(path, np.concatenate(chunks), 24000, subtype="PCM_16")
-    return path
+    return 24000, np.concatenate(chunks)
 
 with gr.Blocks(delete_cache=(600, 3600)) as demo:
-    gr.Markdown("# Kinetix Voice Engine — Kokoro CPU")
+    gr.Markdown("# Kinetix Voice Engine — Kokoro CPU\nPublic demo. Use non-sensitive text only. Download temporary audio promptly.")
     text = gr.Textbox(label="Narration", max_lines=15)
     voice = gr.Dropdown(VOICES, value="am_michael", label="Voice")
     speed = gr.Slider(0.7, 1.5, value=1.15, step=0.05, label="Speed")
     output = gr.Audio(type="filepath", label="Generated WAV")
     gr.Button("Generate").click(generate_voice, [text, voice, speed], output, api_name="generate_voice", concurrency_limit=1)
-demo.queue(max_size=8).launch(server_name="0.0.0.0", mcp_server=True)
+if __name__ == "__main__":
+    demo.queue(max_size=8).launch(server_name="0.0.0.0", mcp_server=True)
