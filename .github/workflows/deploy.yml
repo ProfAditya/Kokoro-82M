@@ -1,0 +1,54 @@
+name: Deploy Kokoro CPU
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [app.py, requirements.txt, packages.txt, README.md, .github/workflows/deploy.yml]
+permissions:
+  contents: read
+concurrency: kokoro-space
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m py_compile app.py
+          python -m pip install 'huggingface_hub==0.36.0'
+      - name: Sync four files to CPU Basic only
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python -I - <<'PY'
+          import os, time
+          from pathlib import Path
+          from huggingface_hub import HfApi, CommitOperationAdd
+          if not os.getenv("HF_TOKEN"):
+              raise SystemExit("Missing HF_TOKEN repository secret")
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          repo = "Mindcastenhance/Kokoro-82M"
+          def hardware():
+              runtime = api.get_space_runtime(repo)
+              return runtime.requested_hardware or runtime.hardware
+          if hardware() != "cpu-basic":
+              api.request_space_hardware(repo, hardware="cpu-basic")
+          for _ in range(15):
+              if hardware() == "cpu-basic":
+                  break
+              time.sleep(4)
+          else:
+              raise SystemExit("CPU Basic not confirmed")
+          paths = ["app.py", "requirements.txt", "packages.txt", "README.md"]
+          assert all(Path(p).is_file() and not Path(p).is_symlink() for p in paths)
+          rev = api.space_info(repo).sha
+          print(api.create_commit(repo_id=repo, repo_type="space", parent_commit=rev,
+              operations=[CommitOperationAdd(path_in_repo=p, path_or_fileobj=p) for p in paths],
+              commit_message="Kinetix CPU deployment " + os.environ["GITHUB_SHA"][:12]))
+          PY
